@@ -129,5 +129,5 @@ The full list of adapter commands is in Afska's docs (see credits) and in adapte
 - GBA Link cable wiring diagram by @copyrat90 and Corwin: https://github.com/copyrat90/gba-pico-gamepad https://blog.kuiper.dev/gba-wireless-adapter
 - Wireless adapter docs by @Afska: https://github.com/afska/gba-link-connection/blob/master/docs/wireless_adapter.md
 - Firered sourcecode by @pret, also used for the companion's Pokemon data: https://github.com/pret/pokefirered
-- .pk3 file format and the test Pokemon by PKHeX (@kwsch): https://github.com/kwsch/PKHeX
+- .pk3 file format by PKHeX (@kwsch): https://github.com/kwsch/PKHeX
 - Gen 3 Pokemon data structure by Bulbapedia: https://bulbapedia.bulbagarden.net/wiki/Pok%C3%A9mon_data_substructures_(Generation_III)
