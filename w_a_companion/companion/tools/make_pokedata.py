@@ -1,0 +1,142 @@
+"""Generates companion/pokedata.py from a pret/pokefirered checkout."""
+import json
+import os
+import re
+import sys
+import urllib.request
+
+PRET = "https://raw.githubusercontent.com/pret/pokefirered/master/"
+FILES = ["include/constants/species.h", "src/data/text/species_names.h", "src/data/pokemon/species_info.h",
+         "include/constants/pokedex.h", "include/constants/moves.h", "src/data/text/move_names.h",
+         "src/data/battle_moves.h", "src/data/items.json", "include/constants/abilities.h", "src/data/text/abilities.h",
+         "src/data/text/nature_names.h", "src/data/pokemon/level_up_learnsets.h",
+         "src/data/pokemon/level_up_learnset_pointers.h", "src/data/region_map/region_map_sections.json"]
+TYPES = ["NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL", "MYSTERY", "FIRE", "WATER",
+         "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK"]
+GROWTH = ["MEDIUM_FAST", "ERRATIC", "FLUCTUATING", "MEDIUM_SLOW", "FAST", "SLOW"]
+POCKETS = ["POCKET_ITEMS", "POCKET_KEY_ITEMS", "POCKET_POKE_BALLS", "POCKET_TM_CASE", "POCKET_BERRY_POUCH"]   # global.h: 1 to 5
+
+
+def read(root, path):
+    if root.startswith("http"):
+        with urllib.request.urlopen(root + path) as response:
+            return response.read().decode("utf-8")
+    with open(os.path.join(root, *path.split("/")), encoding="utf-8") as f:
+        return f.read()
+
+
+def defines(text, prefix):
+    return {m.group(1): int(m.group(2), 0) for m in re.finditer(r"#define %s(\w+)\s+(\d+|0x[0-9A-Fa-f]+)\b" % prefix, text)}
+
+
+def strings(text, prefix):
+    return {m.group(1): m.group(2) for m in re.finditer(r'\[%s(\w+)\]\s*=\s*_\("(.*?)"\)' % prefix, text)}
+
+
+def gender_ratio(value):
+    value = value.strip()
+    named = {"MON_MALE": 0, "MON_FEMALE": 254, "MON_GENDERLESS": 255}
+    if value in named:
+        return named[value]
+    percent = float(re.match(r"PERCENT_FEMALE\(([\d.]+)\)", value).group(1))
+    return int(min(254, percent * 255 / 100))
+
+
+def main(argv):
+    root = argv[0] if argv else PRET
+    text = {path: read(root, path) for path in FILES}
+
+    species_ids = defines(text["include/constants/species.h"], "SPECIES_")
+    names = strings(text["src/data/text/species_names.h"], "SPECIES_")
+    dex_names = re.findall(r"NATIONAL_DEX_(\w+),", text["include/constants/pokedex.h"])
+    dex_number = {name: i for i, name in enumerate(dex_names)}
+
+    info = {}
+    blocks = re.split(r"\n    \[SPECIES_", text["src/data/pokemon/species_info.h"])[1:]
+    for block in blocks:
+        name = block.split("]")[0]
+        field = lambda key: re.search(r"\.%s\s*=\s*([^,\n]+(?:\([^)]*\))?)" % key, block)
+        if "baseHP" not in block:                       # SPECIES_NONE and the unused OLD_UNOWN slots
+            continue
+        stats = [int(field(k).group(1)) for k in ("baseHP", "baseAttack", "baseDefense", "baseSpeed", "baseSpAttack", "baseSpDefense")]
+        types = re.search(r"\.types\s*=\s*\{TYPE_(\w+),\s*TYPE_(\w+)\}", block).groups()
+        abilities = re.search(r"\.abilities\s*=\s*\{ABILITY_(\w+),\s*ABILITY_(\w+)\}", block).groups()
+        gender = re.search(r"\.genderRatio\s*=\s*(MON_\w+|PERCENT_FEMALE\([\d.]+\))", block).group(1)
+        info[name] = dict(stats=stats, types=[TYPES.index(t) for t in types], gender=gender_ratio(gender),
+                          friendship=int(field("friendship").group(1)),
+                          growth=GROWTH.index(re.search(r"\.growthRate\s*=\s*GROWTH_(\w+)", block).group(1)),
+                          abilities=abilities)
+
+    ability_ids = defines(text["include/constants/abilities.h"], "ABILITY_")
+    ability_names = strings(text["src/data/text/abilities.h"], "ABILITY_")
+    move_ids = defines(text["include/constants/moves.h"], "MOVE_")
+    move_names = strings(text["src/data/text/move_names.h"], "MOVE_")
+    moves = {}
+    for m in re.finditer(r"\[MOVE_(\w+)\]\s*=\s*\{(.*?)\n    \}", text["src/data/battle_moves.h"], re.S):
+        moves[m.group(1)] = (TYPES.index(re.search(r"\.type\s*=\s*TYPE_(\w+)", m.group(2)).group(1)),
+                             int(re.search(r"\.pp\s*=\s*(\d+)", m.group(2)).group(1)))
+
+    learnsets = {}
+    for m in re.finditer(r"static const u16 s(\w+)LevelUpLearnset\[\] = \{(.*?)\};", text["src/data/pokemon/level_up_learnsets.h"], re.S):
+        learnsets[m.group(1)] = [(int(l), move_ids[mv]) for l, mv in re.findall(r"LEVEL_UP_MOVE\(\s*(\d+),\s*MOVE_(\w+)\)", m.group(2))]
+    learnset_of = dict(re.findall(r"\[SPECIES_(\w+)\]\s*=\s*s(\w+)LevelUpLearnset", text["src/data/pokemon/level_up_learnset_pointers.h"]))
+
+    item_entries = json.loads(text["src/data/items.json"])["items"]
+    items = [entry["english"] for entry in item_entries]
+    natures = re.findall(r'static const u8 s\w+NatureName\[\] = _\("(\w+)"\);', text["src/data/text/nature_names.h"])
+    sections = json.loads(text["src/data/region_map/region_map_sections.json"])["map_sections"]
+
+    out = ['"""Generated by companion/tools/make_pokedata.py from pret/pokefirered. Do not edit by hand.',
+           '',
+           'SPECIES[id] = (name, national dex, (HP, Atk, Def, Spe, SpA, SpD), (type 1, type 2), gender ratio, growth rate,',
+           '               (ability 1, ability 2), base friendship), in FireRed\'s internal order; None for the unused slots 252-276.',
+           'MOVES[id] = (name, type, PP).  LEARNSETS[species] = ((level, move), ...).  Gender ratio: 0 male only,',
+           '254 female only, 255 genderless, otherwise female when it is above the low byte of the personality.',
+           'ITEMS[id] = name.  ITEM_POCKETS[id] = its bag pocket (global.h: 1 items, 2 key items, 3 POKé BALLS, 4 TM CASE,',
+           '5 BERRY POUCH).  ITEM_IMPORTANCE[id] = 1 or 2 for the key items and HMs, which can\'t be sold or tossed, else 0."""',
+           '',
+           'TYPES = %r' % ["???" if t == "MYSTERY" else t for t in TYPES],
+           'GROWTH_RATES = %r' % GROWTH,
+           'NATURES = %r' % natures,
+           'ABILITIES = %r' % [ability_names[name] for name, _ in sorted(ability_ids.items(), key=lambda kv: kv[1]) if name in ability_names],
+           '', 'SPECIES = [']
+    for species_id in range(max(v for k, v in species_ids.items() if k in names) + 1):
+        name = next((k for k, v in species_ids.items() if v == species_id and k in names), None)
+        if species_id == 0 or name is None or name not in info:
+            out.append('    None,  # %d' % species_id)
+            continue
+        i = info[name]
+        abilities = tuple(ability_ids[a] for a in i["abilities"])
+        out.append('    (%r, %d, %r, %r, %d, %d, %r, %d),  # %d' % (names[name], dex_number[name], tuple(i["stats"]), tuple(i["types"]),
+                                                                  i["gender"], i["growth"], abilities, i["friendship"], species_id))
+    out.append(']')
+    out.append('')
+    out.append('MOVES = [')
+    for move_id in range(max(move_ids[k] for k in move_names) + 1):
+        name = next((k for k, v in move_ids.items() if v == move_id and k in move_names and k in moves), None)
+        if name is None:                            # placeholder for a gap in the move ids
+            out.append("    ('-', 0, 0),  # %d" % move_id)
+            continue
+        label = "-" if move_id == 0 else move_names[name]
+        out.append('    (%r, %d, %d),  # %d' % (label, moves[name][0], moves[name][1], move_id))
+    out.append(']')
+    out.append('')
+    out.append('ITEMS = %r' % items)
+    out.append('ITEM_POCKETS = %r' % [POCKETS.index(entry["pocket"]) + 1 for entry in item_entries])
+    out.append('ITEM_IMPORTANCE = %r' % [entry["importance"] for entry in item_entries])
+    out.append('')
+    out.append('LEARNSETS = {')
+    for name, set_name in learnset_of.items():
+        if name in species_ids and name != "NONE" and set_name in learnsets:
+            out.append('    %d: %r,' % (species_ids[name], tuple(learnsets[set_name])))
+    out.append('}')
+    out.append('')
+    out.append('MET_LOCATIONS = {%s}' % ", ".join("%d: %r" % (i, s["name"]) for i, s in enumerate(sections) if s.get("name")))
+    target = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pokedata.py")
+    with open(target, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+    print("wrote", target)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
