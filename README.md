@@ -31,6 +31,10 @@ Each signal goes through a 220 ohm resistor. Here is the schematic for wiring th
 
 <img width="542" alt="Wiring schematic, bottom up view of the board" src="schematic.png" />
 
+Here are examples of a protoboard.
+
+<img width="400" alt="Protoboard, photo 1" src="protoboard%20(1).jpg" /> <img width="400" alt="Protoboard, photo 2" src="protoboard%20(2).jpg" />
+
 | GBA link pin | XIAO pin | RA4M1 pin | Notes |
 | :--- | :---: | :---: | :---: |
 | 1 VCC | Not connected | | |
