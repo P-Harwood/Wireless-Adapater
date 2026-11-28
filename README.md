@@ -27,7 +27,9 @@ SO is Serial out of the GBA
 
 <img width="542" height="342" alt="image" src="https://github.com/user-attachments/assets/f740b253-92b7-4936-a806-44171ab7f43c" />
 
-Each signal goes through a 220 ohm resistor. Here is the schematic for wiring the board. This image is a bottom up view of the board. [wiring.png](https://github.com/P-Harwood/Wireless-Adapater/blob/main/schematic.png).
+Each signal goes through a 220 ohm resistor. Here is the schematic for wiring the board. This image is a bottom up view of the board.
+
+<img width="542" alt="Wiring schematic, bottom up view of the board" src="schematic.png" />
 
 | GBA link pin | XIAO pin | RA4M1 pin | Notes |
 | :--- | :---: | :---: | :---: |
